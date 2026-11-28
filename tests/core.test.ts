@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTransform, bestOption } from "../src/lib/transforms";
+import { applyTransform, bestOption, dateFormatFromHint, generatePassword } from "../src/lib/transforms";
 import { resolveValue, schemaForLLM } from "../src/lib/profile";
 import { parseSpecText, specFor } from "../src/lib/specs";
 import { searchQuality } from "../src/lib/image";
@@ -31,6 +31,47 @@ describe("transforms", () => {
   });
 });
 
+describe("password + nationality", () => {
+  it("generates strong portal-friendly passwords", () => {
+    for (let i = 0; i < 200; i++) {
+      const p = generatePassword();
+      expect(p).toHaveLength(12);
+      expect(p).toMatch(/[A-Z]/);
+      expect(p).toMatch(/[a-z]/);
+      expect(p).toMatch(/[0-9]/);
+      expect(p).toMatch(/[@#$!]/);
+      expect(p).toMatch(/^[A-Za-z0-9@#$!]+$/);
+    }
+    expect(generatePassword(10)).toHaveLength(10);
+    expect(generatePassword(4)).toHaveLength(8);
+    expect(new Set(Array.from({ length: 50 }, () => generatePassword())).size).toBe(50);
+  });
+
+  it("handles Railway community certificate fields", () => {
+    expect(dateFormatFromHint("Community Certificate Date of Issue(dd/mm/yyyy) *")).toBe("date:DD/MM/YYYY");
+    expect(dateFormatFromHint("DOB (DD-MM-YYYY)")).toBe("date:DD-MM-YYYY");
+    expect(dateFormatFromHint("Date of issue")).toBeNull();
+    const auth = [
+      { value: "", text: "Select" },
+      { value: "1", text: "District Magistrate / Collector" },
+      { value: "2", text: "Sub-Divisional Magistrate" },
+      { value: "3", text: "Tahsildar" },
+      { value: "4", text: "Revenue Officer not below rank of Tehsil" },
+    ];
+    expect(bestOption(auth, "SDM")?.value).toBe("2");
+    expect(bestOption(auth, "Tehsildar")?.value).toBe("3");
+    expect(bestOption(auth, "Collector")?.value).toBe("1");
+    expect(bestOption(auth, "Select")).toBeNull();
+    expect(bestOption([{ value: "E", text: "EWS (Economically Weaker Section)" }, { value: "G", text: "UR" }], "EWS")?.value).toBe("E");
+  });
+
+  it("matches Indian to India", () => {
+    const opts = [{ value: "", text: "--Select--" }, { value: "NP", text: "Nepal" }, { value: "IN", text: "India" }];
+    expect(bestOption(opts, "Indian")?.value).toBe("IN");
+    expect(bestOption(opts, "INDIA")?.value).toBe("IN");
+  });
+});
+
 describe("profile", () => {
   it("derives percentage and copies permanent address", () => {
     const p = { "tenth.marksObtained": "450", "tenth.marksTotal": "500", "corrAddr.sameAsPermanent": "Yes", "permAddr.pin": "110001" };
@@ -45,6 +86,7 @@ describe("profile", () => {
     expect(s).toContain("doc.provisionalCert");
     expect(s).toContain("tenth.serialNo");
     expect(s).toContain("twelfth.serialNo");
+    expect(s).toContain("other.examLanguage");
   });
 });
 

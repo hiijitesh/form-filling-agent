@@ -54,6 +54,7 @@ export const MAPPING_SYSTEM = `You map fields of an Indian government exam appli
 Rules:
 - Use ONLY profile keys from the list. If no key fits, profileKey = null. Never invent keys.
 - File inputs map to "doc.<id>" keys.
+- Synonyms: "Community" (Railway/RRB) and "Caste" mean category. Community/caste/EWS/income-and-asset certificate fields map to category.cert*.
 - Pick a transform so the stored value fits the field. Profile dates are YYYY-MM-DD. For a native date input use "date:YYYY-MM-DD". For separate day/month/year controls use datePart:*. Use "uppercase" only if the form asks for capital letters.
 - confidence: 0.9+ only when the label clearly matches. Ambiguous fields (e.g. "Name" that could be father's or candidate's) get < 0.7.
 - Return one entry per form field, using its exact selector.

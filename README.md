@@ -20,7 +20,7 @@ For live reload while developing: `npm run dev`, then load `dist/` the same way.
 2. In the side panel: create a passphrase → fill **Profile** → upload a photo/signature in **Documents** → add an API key in **Settings** (Load → pick model → Test).
 3. **Fill page** → Scan this page → review → Fill selected.
 
-Expected: CAPTCHA/OTP fields are not listed, district fills after state loads, photo is resized to 200×230 and 20–50 KB, nothing is submitted.
+Expected: CAPTCHA/OTP fields are not listed, Password + Confirm get the same generated password (saved in ExamFill, copied, Chrome asked to save), Country of Nationality picks India, district fills after state loads, photo is resized to 200×230 and 20–50 KB, nothing is submitted.
 
 ## How it works
 

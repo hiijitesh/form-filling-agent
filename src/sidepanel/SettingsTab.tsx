@@ -104,6 +104,8 @@ export function SettingsTab({ vkey, onLock }: { vkey: CryptoKey; onLock: () => v
         );
       })}
 
+      <SavedLogins vkey={vkey} />
+
       <ChangePassphrase onDone={onLock} />
 
       <h2 className="mt-3.5 mb-1.5 text-[17px] font-semibold">Data</h2>
@@ -194,6 +196,40 @@ function ChangePassphrase({ onDone }: { onDone: () => void }) {
           </div>
         </form>
       )}
+    </>
+  );
+}
+
+function SavedLogins({ vkey }: { vkey: CryptoKey }) {
+  const [logins, setLogins] = useState<Record<string, { username: string; password: string; savedAt: string }> | null>(null);
+  const [shown, setShown] = useState("");
+  useEffect(() => void getJSON(vkey, "logins", {}).then(setLogins), [vkey]);
+  if (!logins) return null;
+  const hosts = Object.keys(logins).sort();
+  const remove = async (h: string) => {
+    const next = { ...logins };
+    delete next[h];
+    await putJSON(vkey, "logins", next);
+    setLogins(next);
+  };
+  return (
+    <>
+      <h2 className="mt-3.5 mb-1.5 text-[17px] font-semibold">Saved portal passwords</h2>
+      {!hosts.length && <p className="text-[13px] text-muted">None yet. Passwords generated on registration pages are kept here.</p>}
+      {hosts.map((h) => (
+        <div className="card" key={h}>
+          <div className="font-semibold">{h}</div>
+          <div className="text-[13px] text-muted">
+            {logins[h].username || "(no username)"} · {new Date(logins[h].savedAt).toLocaleDateString()}
+          </div>
+          {shown === h && <code className="block break-all">{logins[h].password}</code>}
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            <button className="btn-secondary" onClick={() => navigator.clipboard.writeText(logins[h].password)}>Copy</button>
+            <button className="btn-secondary" onClick={() => setShown(shown === h ? "" : h)}>{shown === h ? "Hide" : "Show"}</button>
+            <ConfirmButton label="Remove" warning={`Delete the saved password for ${h}? Make sure it is saved elsewhere.`} onConfirm={() => remove(h)} />
+          </div>
+        </div>
+      ))}
     </>
   );
 }

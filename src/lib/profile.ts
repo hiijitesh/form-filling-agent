@@ -75,7 +75,7 @@ export const SECTIONS: Section[] = [
       d("personal.dob", "Date of birth"),
       sel("personal.gender", "Gender", ["Male", "Female", "Transgender"]),
       sel("personal.maritalStatus", "Marital status", ["Unmarried", "Married", "Widowed", "Divorced"]),
-      t("personal.nationality", "Nationality"),
+      t("personal.nationality", "Nationality / country of nationality", "e.g. Indian"),
       t("personal.religion", "Religion"),
       t("personal.motherTongue", "Mother tongue"),
       t("personal.languages", "Languages known"),
@@ -89,10 +89,10 @@ export const SECTIONS: Section[] = [
     id: "category",
     title: "Category & reservation",
     fields: [
-      sel("category.category", "Category", ["GEN", "OBC-NCL", "SC", "ST", "EWS"]),
-      t("category.certNo", "Category certificate number"),
-      d("category.certDate", "Category certificate date"),
-      t("category.certAuthority", "Issuing authority"),
+      sel("category.category", "Category / Community (Railway calls it Community)", ["GEN", "OBC-NCL", "SC", "ST", "EWS"]),
+      t("category.certNo", "Category / community / EWS certificate number"),
+      d("category.certDate", "Category / community / EWS certificate date of issue"),
+      t("category.certAuthority", "Certificate issuing authority", "e.g. Tehsildar, SDM, District Magistrate — as printed on the certificate"),
       sel("category.pwbd", "Person with benchmark disability?", YES_NO),
       t("category.pwbdType", "Disability type"),
       { key: "category.pwbdPercent", label: "Disability %", type: "number" },
@@ -137,6 +137,10 @@ export const SECTIONS: Section[] = [
     id: "other",
     title: "Other",
     fields: [
+      sel("other.examLanguage", "Choice of language for examination (question paper medium)", [
+        "English", "Hindi", "Assamese", "Bengali", "Gujarati", "Kannada", "Konkani", "Malayalam",
+        "Manipuri", "Marathi", "Odia", "Punjabi", "Tamil", "Telugu", "Urdu",
+      ]),
       t("other.centre1", "Exam centre preference 1"),
       t("other.centre2", "Exam centre preference 2"),
       t("other.centre3", "Exam centre preference 3"),
@@ -158,7 +162,7 @@ export const DOC_TYPES = [
   { id: "twelfthCert", label: "12th marksheet / certificate", image: false },
   { id: "gradCert", label: "Graduation marksheet / degree", image: false },
   { id: "provisionalCert", label: "Provisional certificate (graduation)", image: false },
-  { id: "categoryCert", label: "Category certificate", image: false },
+  { id: "categoryCert", label: "Category / community / EWS certificate", image: false },
   { id: "pwbdCert", label: "PwBD certificate", image: false },
   { id: "idProof", label: "ID proof", image: false },
 ] as const;

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { ALL_FIELDS, DOC_TYPES, resolveValue, type Profile } from "../lib/profile";
-import { TRANSFORMS, applyTransform, type Transform } from "../lib/transforms";
+import { TRANSFORMS, applyTransform, dateFormatFromHint, generatePassword, type Transform } from "../lib/transforms";
 import type { FillItem, FillResult, FormField } from "../lib/types";
-import { getCache, getDoc, getJSON, putCache, type StoredDoc } from "../lib/vault";
+import { getCache, getDoc, getJSON, putCache, putJSON, type StoredDoc } from "../lib/vault";
 import { fitImage, blobToDataURL, type UploadSpec } from "../lib/image";
 import { parseSpecText, specFor } from "../lib/specs";
 import { mapFields, parseUploadSpec, type LLMSettings } from "../llm";
@@ -10,6 +10,13 @@ import type { FieldMapping } from "../llm/schema";
 import { loadSettings } from "./SettingsTab";
 
 const LOW = 0.7;
+const PASSWORD_KEY = "__password";
+
+export interface SavedLogin {
+  username: string;
+  password: string;
+  savedAt: string;
+}
 
 interface Row {
   field: FormField;
@@ -43,6 +50,14 @@ async function cacheKey(url: URL, fields: FormField[]) {
   return `map:${Array.from(hash.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
+const DATE_KEYS = new Set(ALL_FIELDS.filter((f) => f.type === "date").map((f) => f.key));
+
+/** Safety net when the AI leaves a date unformatted: text boxes on Indian portals want the label's format, else DD/MM/YYYY. */
+function fixDateTransform(field: FormField, key: string, t: Transform): Transform {
+  if (!DATE_KEYS.has(key) || field.kind === "date" || field.kind === "select" || t !== "none") return t;
+  return dateFormatFromHint(`${field.label} ${field.placeholder}`) ?? "date:DD/MM/YYYY";
+}
+
 const KEY_OPTIONS = [
   ...ALL_FIELDS.map((f) => ({ key: f.key, label: f.label })),
   ...DOC_TYPES.map((d) => ({ key: `doc.${d.id}`, label: `📎 ${d.label}` })),
@@ -56,11 +71,13 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
   const [status, setStatus] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [username, setUsername] = useState("");
+  const [showPw, setShowPw] = useState(false);
 
-  const valueOf = (r: Row) => r.override ?? (r.key && !r.key.startsWith("doc.") ? applyTransform(resolveValue(profile, r.key), r.transform) : "");
+  const valueOf = (r: Row) => r.key === PASSWORD_KEY ? r.override ?? "" : r.override ?? (r.key && !r.key.startsWith("doc.") ? applyTransform(resolveValue(profile, r.key), r.transform) : "");
   const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
 
-  async function scan() {
+  async function scan(ignoreCache = false) {
     setErr("");
     setBusy(true);
     setRows([]);
@@ -69,27 +86,46 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
       const url = new URL(tab.url);
       const fields = await send<FormField[]>(tab.id, { type: "snapshot" });
       if (!fields.length) throw new Error("No fillable fields found on this page.");
-      const [p, idx, settings] = await Promise.all([
+      const [p, idx, settings, logins] = await Promise.all([
         getJSON<Profile>(vkey, "profile", {}),
         getJSON<Record<string, StoredDoc>>(vkey, "docIndex", {}),
         loadSettings(vkey),
+        getJSON<Record<string, SavedLogin>>(vkey, "logins", {}),
       ]);
+      // Password boxes never go to the AI. Reuse this site's saved password, else generate one for all boxes (password + confirm).
+      const pwFields = fields.filter((f) => f.kind === "password");
+      const aiFields = fields.filter((f) => f.kind !== "password");
+      const saved = logins[url.hostname];
+      const password = saved?.password ?? generatePassword(Math.min(...pwFields.map((f) => f.maxLength ?? 12)));
+      setUsername(saved?.username || p["contact.email"] || p["contact.mobile"] || "");
+      setShowPw(false);
       setProfile(p);
       setDocs(idx);
       const cacheId = await cacheKey(url, fields);
       setCtx({ tabId: tab.id, url, cacheId });
 
-      let mappings = await getCache<FieldMapping[]>(cacheId);
+      let mappings = ignoreCache ? undefined : await getCache<FieldMapping[]>(cacheId);
+      if (!aiFields.length) mappings = [];
       if (mappings) setStatus(`${fields.length} fields · mapping from saved match (no AI call)`);
       else {
         setStatus(`${fields.length} fields found · asking AI (labels only)…`);
-        const r = await mapFields(settings, fields);
+        const r = await mapFields(settings, aiFields);
         mappings = r.value;
         setStatus(`${fields.length} fields · mapped by ${r.provider} (${r.model})`);
       }
       const byId = new Map(mappings.map((m) => [m.selector, m]));
       setRows(
         fields.map((field) => {
+          if (field.kind === "password")
+            return {
+              field,
+              key: PASSWORD_KEY,
+              transform: "none" as Transform,
+              confidence: 1,
+              reason: saved ? `Your saved password for ${url.hostname}` : "New strong password, same in every password box",
+              override: password,
+              checked: true,
+            };
           const m = byId.get(field.selector);
           const key = m?.profileKey && KEY_OPTIONS.some((o) => o.key === m.profileKey) ? m.profileKey : "";
           const isDoc = key.startsWith("doc.");
@@ -98,7 +134,7 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
           return {
             field,
             key,
-            transform: m?.transform ?? "none",
+            transform: fixDateTransform(field, key, m?.transform ?? "none"),
             confidence: m?.confidence ?? 0,
             reason: m?.reason ?? "",
             spec,
@@ -148,9 +184,12 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
       const bySel = new Map(results.map((x) => [x.selector, x]));
       setRows((rs) => rs.map((r) => ({ ...r, result: bySel.get(r.field.selector) })));
       const ok = results.filter((x) => x.ok).length;
-      setStatus(`Filled ${ok}/${results.length}. Check the page, then click Save/Next yourself.`);
+      let pwNote = "";
+      const pwRow = rows.find((r) => r.key === PASSWORD_KEY && r.checked && bySel.get(r.field.selector)?.ok);
+      if (pwRow) pwNote = await savePassword(ctx.url.hostname, valueOf(pwRow));
+      setStatus(`Filled ${ok}/${results.length}.${pwNote} Check the page, then click Save/Next yourself.`);
       // Remember the user-confirmed mapping (keys + transforms only, no values).
-      const confirmed: FieldMapping[] = rows.map((r) => ({
+      const confirmed: FieldMapping[] = rows.filter((r) => r.key !== PASSWORD_KEY).map((r) => ({
         selector: r.field.selector,
         profileKey: r.key || null,
         transform: r.transform,
@@ -165,6 +204,25 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
     }
   }
 
+  /** Keep the password in 3 places so the account is never lost: vault, clipboard, Chrome's password manager. */
+  async function savePassword(host: string, password: string): Promise<string> {
+    const logins = await getJSON<Record<string, SavedLogin>>(vkey, "logins", {});
+    logins[host] = { username, password, savedAt: new Date().toISOString() };
+    await putJSON(vkey, "logins", logins);
+    const notes = [" Password saved in ExamFill"];
+    try {
+      await navigator.clipboard.writeText(password);
+      notes.push("copied to clipboard");
+    } catch {
+      notes.push("clipboard copy failed — use Copy");
+    }
+    if (username) {
+      const r = await send<{ ok: boolean; note?: string }>(ctx!.tabId, { type: "storeCredential", id: username, password }).catch(() => ({ ok: false }));
+      notes.push(r.ok ? "Chrome asked to save it" : "Chrome save not available — save it when Chrome offers after you submit");
+    }
+    return notes.join(", ") + ".";
+  }
+
   const selected = rows.filter((r) => r.checked).length;
   const needInput = rows.filter((r) => !r.checked && r.field.required).length;
 
@@ -174,7 +232,12 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
         ExamFill never clicks Submit/Save/Pay and never fills CAPTCHA, OTP or payment fields. Wrong details can get your form rejected — check every value.
       </div>
       <div className="my-2.5 flex flex-wrap items-center gap-2">
-        <button className="btn-primary" disabled={busy} onClick={scan}>{busy && !rows.length ? "Scanning…" : "Scan this page"}</button>
+        <button className="btn-primary" disabled={busy} onClick={() => scan()}>{busy && !rows.length ? "Scanning…" : "Scan this page"}</button>
+        {status.includes("saved match") && (
+          <button className="btn-secondary" disabled={busy} onClick={() => scan(true)} title="Ignore the remembered matching for this page and ask the AI again">
+            Re-match with AI
+          </button>
+        )}
         {rows.length > 0 && (
           <button className="btn-primary" disabled={busy || !selected} onClick={fill}>
             Fill {selected} selected
@@ -183,10 +246,33 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
       </div>
       {status && <p className="text-[13px] text-muted" role="status">{status}{needInput ? ` · ${needInput} required fields need you` : ""}</p>}
       {err && <p className="whitespace-pre-wrap text-bad" role="alert">{err}</p>}
+      {rows.some((r) => r.key === PASSWORD_KEY) && (
+        <div className="card">
+          <label htmlFor="pw-user" className="mt-0">Username to save the password under (portal login ID, email or mobile)</label>
+          <input id="pw-user" value={username} onChange={(e) => setUsername(e.target.value)} />
+        </div>
+      )}
 
       {rows.map((r, i) => {
         const isDoc = r.key.startsWith("doc.");
         const value = valueOf(r);
+        if (r.key === PASSWORD_KEY)
+          return (
+            <div className="border-b border-line py-2" key={r.field.selector}>
+              <label className="m-0 flex items-center gap-1.5 text-fg">
+                <input type="checkbox" checked={r.checked} onChange={(e) => patch(i, { checked: e.target.checked })} aria-label={`Fill ${r.field.label}`} />
+                <span className="font-semibold">🔑 {r.field.label || "Password"}</span>
+              </label>
+              <div className="mt-1 flex gap-1.5">
+                <input aria-label="Password to fill" type={showPw ? "text" : "password"} value={value} onChange={(e) => setRows((rs) => rs.map((x) => (x.key === PASSWORD_KEY ? { ...x, override: e.target.value } : x)))} />
+                <button className="btn-secondary" onClick={() => setShowPw(!showPw)}>{showPw ? "Hide" : "Show"}</button>
+                <button className="btn-secondary" onClick={() => setRows((rs) => rs.map((x) => (x.key === PASSWORD_KEY ? { ...x, override: generatePassword(r.field.maxLength) } : x)))}>New</button>
+                <button className="btn-secondary" onClick={() => navigator.clipboard.writeText(value)}>Copy</button>
+              </div>
+              <p className="mt-0.5 text-[13px] text-muted">{r.reason}</p>
+              {r.result && <p className={`mt-0.5 ${r.result.ok ? "text-ok" : "text-bad"}`}>{r.result.ok ? "✓ filled" : `✗ not filled — ${r.result.note}`}</p>}
+            </div>
+          );
         const low = !!r.key && r.confidence < LOW;
         return (
           <div className={`border-b border-line py-2 ${low ? "bg-warn/10" : ""}`} key={r.field.selector}>

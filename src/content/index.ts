@@ -2,10 +2,16 @@ import { bestOption, type Option } from "../lib/transforms";
 import type { ContentRequest, FillItem, FillResult, FormField } from "../lib/types";
 
 // Fields the extension must never touch: user handles these (hard rule).
-const BLOCKED = /captcha|\botp\b|one.?time pass|security code|verification code|password|\bcvv\b|card number|\bupi\b/i;
+const BLOCKED = /captcha|\botp\b|one.?time pass|security code|verification code|\bcvv\b|card number|\bupi\b/i;
 const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 
+// Select2/Chosen hide the real <select> and draw their own widget; the hidden select is still the one to fill.
+function enhancedSelect(el: HTMLElement) {
+  return el.tagName === "SELECT" && (el.classList.contains("select2-hidden-accessible") || /select2|chosen/.test(el.nextElementSibling?.className ?? ""));
+}
+
 function visible(el: HTMLElement) {
+  if (enhancedSelect(el)) return true;
   const r = el.getBoundingClientRect();
   const s = getComputedStyle(el);
   return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
@@ -65,9 +71,11 @@ function snapshot(): FormField[] {
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("input,select,textarea"))) {
     const input = el as HTMLInputElement;
     const type = (input.type || el.tagName).toLowerCase();
-    if (["hidden", "submit", "button", "reset", "image", "password"].includes(type)) continue;
-    if (input.disabled || input.readOnly || !visible(el)) continue;
+    if (["hidden", "submit", "button", "reset", "image"].includes(type)) continue;
+    if (input.disabled || !visible(el)) continue;
     const label = labelOf(el);
+    // Read-only boxes are skipped, except datepicker boxes (common on RRB/SSC) which accept a typed value.
+    if (input.readOnly && !/date|dob|dd[\/.-]mm/i.test(`${label} ${input.placeholder ?? ""} ${input.name} ${el.id} ${el.className}`)) continue;
     if (BLOCKED.test(`${label} ${input.name} ${el.id} ${input.placeholder ?? ""}`)) continue;
 
     if (type === "radio") {
@@ -90,7 +98,7 @@ function snapshot(): FormField[] {
       continue;
     }
     const kind: FormField["kind"] =
-      el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : type === "checkbox" ? "checkbox" : type === "file" ? "file" : type === "date" ? "date" : "text";
+      el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : type === "password" ? "password" : type === "checkbox" ? "checkbox" : type === "file" ? "file" : type === "date" ? "date" : "text";
     out.push({
       selector: uniqueSelector(el),
       kind,
@@ -99,6 +107,7 @@ function snapshot(): FormField[] {
       label,
       placeholder: input.placeholder ?? "",
       required: input.required,
+      maxLength: input.maxLength > 0 ? input.maxLength : undefined,
       options:
         kind === "select"
           ? Array.from((el as HTMLSelectElement).options).slice(0, 60).map((o) => ({ value: o.value, text: o.text.trim() }))
@@ -202,9 +211,25 @@ function highlight(selector: string) {
   setTimeout(() => (el.style.outline = old), 2000);
 }
 
+/** Ask Chrome's password manager to save the login (shows Chrome's "Save password?" bubble). */
+async function storeCredential(id: string, password: string): Promise<{ ok: boolean; note?: string }> {
+  const PC = (window as any).PasswordCredential;
+  if (!PC || !navigator.credentials?.store) return { ok: false, note: "This browser does not support saving from extensions" };
+  try {
+    await navigator.credentials.store(new PC({ id, password, name: id }));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, note: String(e) };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg: ContentRequest, _sender, reply) => {
   if (msg.type === "snapshot") reply(snapshot());
   else if (msg.type === "highlight") reply(highlight(msg.selector));
+  else if (msg.type === "storeCredential") {
+    storeCredential(msg.id, msg.password).then(reply);
+    return true;
+  }
   else if (msg.type === "fill") {
     fill(msg.items).then(reply);
     return true; // async reply
