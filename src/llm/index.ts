@@ -76,10 +76,10 @@ export async function mapFields(settings: LLMSettings, fields: FormField[]): Pro
   return { ...r, value: r.value.mappings.filter((m) => known.has(m.selector)) };
 }
 
-export async function parseUploadSpec(settings: LLMSettings, helpText: string): Promise<LLMResult<UploadSpec>> {
+export async function parseUploadSpec(settings: LLMSettings, helpText: string, call: Complete = complete): Promise<LLMResult<UploadSpec>> {
   const nullable = UploadSpecSchema.extend({
     widthPx: UploadSpecSchema.shape.widthPx.nullable().transform((v) => v ?? undefined),
     heightPx: UploadSpecSchema.shape.heightPx.nullable().transform((v) => v ?? undefined),
   });
-  return runStructured(settings, SPEC_SYSTEM, helpText, SPEC_JSON_SCHEMA, nullable as unknown as ZodType<UploadSpec>);
+  return runStructured(settings, SPEC_SYSTEM, helpText, SPEC_JSON_SCHEMA, nullable as unknown as ZodType<UploadSpec>, call);
 }

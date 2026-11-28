@@ -4,7 +4,7 @@ import { resolveValue, schemaForLLM, validAadhaar } from "../src/lib/profile";
 import { parseSpecText, specFor } from "../src/lib/specs";
 import { searchQuality } from "../src/lib/image";
 import { deriveKey, openJSON, randomBytes, reencrypt, sealJSON } from "../src/lib/crypto";
-import { BUSY_RETRY_DELAYS_MS, runStructured } from "../src/llm";
+import { BUSY_RETRY_DELAYS_MS, parseUploadSpec, runStructured } from "../src/llm";
 import { MappingResponseSchema } from "../src/llm/schema";
 import { toGeminiSchema } from "../src/llm/providers";
 
@@ -202,6 +202,13 @@ describe("LLM fallback", () => {
         throw new Error(`${id} down`);
       }),
     ).rejects.toThrow(/gemini: gemini down[\s\S]*openai: openai down/);
+  });
+
+  it("parses AI upload spec with null dimensions", async () => {
+    const r = await parseUploadSpec({ order: ["gemini"], providers: settings.providers }, "JPG 20-50 KB", async () =>
+      JSON.stringify({ format: "jpg", minKB: 20, maxKB: 50, widthPx: null, heightPx: null }),
+    );
+    expect(r.value).toEqual({ format: "jpg", minKB: 20, maxKB: 50, widthPx: undefined, heightPx: undefined });
   });
 
   it("converts nullable types for Gemini", () => {
