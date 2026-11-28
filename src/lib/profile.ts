@@ -151,6 +151,11 @@ export const SECTIONS: Section[] = [
   },
   address("permAddr", "Permanent address"),
   { ...address("corrAddr", "Correspondence address"), fields: [sel("corrAddr.sameAsPermanent", "Same as permanent?", ["Yes", "No"]), ...address("corrAddr", "").fields] },
+  {
+    id: "education",
+    title: "Education summary",
+    fields: [sel("education.highest", "Highest qualification", ["Matriculation", "Higher Secondary (10+2)", "Diploma", "Graduation", "Post Graduation"])],
+  },
   education("tenth", "10th (Matriculation)", [t("tenth.serialNo", "Marksheet serial number", "Printed on the marksheet, not the roll number")]),
   education("twelfth", "12th / Diploma", [
     t("twelfth.stream", "Stream (Science/Commerce/Arts)"),
@@ -240,6 +245,11 @@ export function schemaForLLM(): string {
 
 /** Derived values (percentage from marks) filled in locally. */
 export function resolveValue(p: Profile, key: string): string {
+  if (key === "education.highest" && !p[key]) {
+    // Derived from which education sections are filled.
+    const lvl = [["pg", "Post Graduation"], ["grad", "Graduation"], ["twelfth", "Higher Secondary (10+2)"], ["tenth", "Matriculation"]];
+    return lvl.find(([k]) => p[`${k}.board`] || p[`${k}.year`])?.[1] ?? "";
+  }
   if (key === "ids.aadhaar") return (p[key] ?? "").replace(/\s/g, "");
   if (key === "ids.aadhaarLast4" && !p[key]) return resolveValue(p, "ids.aadhaar").slice(-4);
   if (key.startsWith("corrAddr.") && key !== "corrAddr.sameAsPermanent" && p["corrAddr.sameAsPermanent"] === "Yes")

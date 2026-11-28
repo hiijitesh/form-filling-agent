@@ -44,6 +44,8 @@ export interface Option {
   text: string;
 }
 
+const acronym = (s: string) =>
+  s.replace(/\(.*?\)/g, "").split(/[^A-Za-z]+/).filter((x) => x && !/^(of|and|the|for)$/i.test(x)).map((x) => x[0].toLowerCase()).join("");
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // Common portal spellings for the same choice.
@@ -87,6 +89,8 @@ export function bestOption(options: Option[], wanted: string): Option | null {
   const real = options.filter((o) => norm(o.text) && !/^(select|choose|--)/i.test(o.text.trim()));
   return (
     real.find((o) => candidates.has(norm(o.text)) || candidates.has(norm(o.value))) ??
+    // "Central Board of Secondary Education" ~ "CBSE"
+    (w.length >= 3 ? real.find((o) => acronym(o.text) === w) : undefined) ??
     // "Backward Class (BC)": match the bracketed abbreviation or the name without it (not loose words, to avoid "in", "n").
     real.find((o) => [norm(o.text.replace(/\(.*?\)/g, "")), ...[...o.text.matchAll(/\(([^)]*)\)/g)].map((m) => norm(m[1]))].some((x) => x && candidates.has(x))) ??
     real.find((o) => (w.length >= 3 && norm(o.text).startsWith(w)) || (norm(o.text).length >= 3 && w.startsWith(norm(o.text)))) ??

@@ -46,7 +46,37 @@ function labelOf(el: HTMLElement): string {
   if (cell?.previousElementSibling) return text(cell.previousElementSibling).slice(0, 120);
   const prev = el.previousElementSibling;
   if (prev && text(prev)) return text(prev).slice(0, 120);
-  return text(el.parentElement).slice(0, 120);
+  return questionBefore(el) || text(el.parentElement).slice(0, 120);
+}
+
+/** Text of one radio/checkbox choice: its own label only, never the question above it. */
+function optionText(el: HTMLInputElement): string {
+  const own = el.labels?.[0];
+  if (own && text(own)) return text(own);
+  const next = el.nextSibling?.textContent?.trim() || (el.nextElementSibling ? text(el.nextElementSibling) : "");
+  if (next) return next.slice(0, 60);
+  const parent = el.parentElement && el.parentElement.querySelectorAll("input").length === 1 ? text(el.parentElement) : "";
+  return parent.slice(0, 60) || el.value;
+}
+
+const QUESTION = "label,legend,.label,[class*=label],h1,h2,h3,h4,h5,h6,p";
+
+/**
+ * Nearest question text above a field, e.g. Angular forms where "5. Date Of Birth*" is a <label> not linked to the input.
+ * Skips labels of radio/checkbox options ("Yes"/"No") and anything containing a control.
+ */
+function questionBefore(el: Element): string {
+  let scope: Element = el;
+  for (let i = 0; i < 5 && scope.parentElement && scope.parentElement !== document.body; i++) scope = scope.parentElement;
+  const isOptionLabel = (l: Element) => {
+    const f = l instanceof HTMLLabelElement ? l.control : null;
+    return !!f && /radio|checkbox/.test((f as HTMLInputElement).type);
+  };
+  const hit = Array.from(scope.querySelectorAll(QUESTION))
+    .filter((l) => l.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .filter((l) => !l.querySelector("input,select,textarea") && !isOptionLabel(l) && text(l))
+    .pop();
+  return hit ? text(hit).slice(0, 120) : "";
 }
 
 function sectionOf(el: HTMLElement): string {
@@ -66,7 +96,69 @@ function helpOf(el: HTMLElement): string {
   return text(row).slice(0, 300);
 }
 
-export function snapshot(): FormField[] {
+// ---- Custom dropdowns (div/li widgets on SSC, Angular Material, etc.) ----
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const OPTION = "[role=option],mat-option,li,.option,.dropdown-item";
+
+/** Clickable widgets that behave like a <select> but aren't one. */
+function customDropdowns(): HTMLElement[] {
+  const found = Array.from(
+    document.querySelectorAll<HTMLElement>("[role=combobox]:not(input),mat-select,[aria-haspopup=listbox]:not(input),[tabindex]"),
+  ).filter((e) => {
+    if (e.matches("input,select,textarea,a,button") || !visible(e)) return false;
+    if (e.matches("[role=combobox],mat-select,[aria-haspopup=listbox]")) return true;
+    // Generic: focusable box inside something named dropdown/select, showing a placeholder like "Select".
+    return !!e.closest("[class*=dropdown],[class*=select]") && /^(--\s*)?(select|choose)\b/i.test(text(e)) && text(e).length < 40;
+  });
+  return found.filter((e) => !found.some((o) => o !== e && o.contains(e))); // outermost only
+}
+
+function visibleOptions(root: Element | Document, exclude?: Set<Element>): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(OPTION)).filter((o) => visible(o) && text(o) && !exclude?.has(o) && !o.querySelector(OPTION));
+}
+
+/** Open a custom dropdown and return its option elements (left open). */
+async function openCustom(trigger: HTMLElement, waitMs = 600): Promise<HTMLElement[]> {
+  const before = new Set(visibleOptions(document));
+  trigger.click();
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    await sleep(150);
+    const opts = visibleOptions(document, before);
+    if (opts.length || Date.now() > deadline) return opts;
+  }
+}
+
+async function closeCustom(trigger: HTMLElement, opts: HTMLElement[]) {
+  if (opts.some((o) => o.isConnected && visible(o))) trigger.click();
+  await sleep(100);
+  if (opts.some((o) => o.isConnected && visible(o))) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+}
+
+export async function snapshot(): Promise<FormField[]> {
+  const out = snapshotNative();
+  for (const el of customDropdowns()) {
+    const label = labelOf(el);
+    if (BLOCKED.test(label)) continue;
+    const opts = await openCustom(el);
+    await closeCustom(el, opts);
+    out.push({
+      selector: uniqueSelector(el),
+      kind: "select",
+      inputType: "custom-select",
+      name: "",
+      label,
+      placeholder: text(el).slice(0, 40),
+      required: /\*/.test(label),
+      options: [...new Set(opts.map((o) => text(o)))].slice(0, 300).map((t) => ({ value: t, text: t })),
+      section: sectionOf(el),
+      help: "",
+    });
+  }
+  return out;
+}
+
+function snapshotNative(): FormField[] {
   const out: FormField[] = [];
   const seenRadio = new Set<string>();
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("input,select,textarea"))) {
@@ -74,7 +166,9 @@ export function snapshot(): FormField[] {
     const type = (input.type || el.tagName).toLowerCase();
     if (["hidden", "submit", "button", "reset", "image"].includes(type)) continue;
     if (input.disabled || !visible(el)) continue;
-    const label = labelOf(el);
+    // A checkbox's own text ("I Agree…") is its label; the question above belongs to other fields.
+    const own = type === "checkbox" ? optionText(input) : "";
+    const label = own && own !== input.value ? own : labelOf(el); // optionText falls back to value ("on")
     // Read-only boxes are skipped, except datepicker boxes (common on RRB/SSC) which accept a typed value.
     if (input.readOnly && !/date|dob|dd[\/.-]mm/i.test(`${label} ${input.placeholder ?? ""} ${input.name} ${el.id} ${el.className}`)) continue;
     if (BLOCKED.test(`${label} ${input.name} ${el.id} ${input.placeholder ?? ""}`)) continue;
@@ -84,15 +178,16 @@ export function snapshot(): FormField[] {
       seenRadio.add(input.name);
       const group = Array.from(document.querySelectorAll<HTMLInputElement>(`input[type=radio][name="${CSS.escape(input.name)}"]`));
       const groupLabel = el.closest("fieldset")?.querySelector("legend") ?? el.closest("td")?.previousElementSibling;
+      const question = text(groupLabel) || questionBefore(group[0]);
       out.push({
         selector: `input[type=radio][name="${CSS.escape(input.name)}"]`,
         kind: "radio",
         inputType: "radio",
         name: input.name,
-        label: text(groupLabel) || label,
+        label: question || label,
         placeholder: "",
         required: group.some((r) => r.required),
-        options: group.map((r) => ({ value: r.value, text: labelOf(r) || r.value })),
+        options: group.map((r) => ({ value: r.value, text: optionText(r) })),
         section: sectionOf(el),
         help: "",
       });
@@ -111,7 +206,7 @@ export function snapshot(): FormField[] {
       maxLength: input.maxLength > 0 ? input.maxLength : undefined,
       options:
         kind === "select"
-          ? Array.from((el as HTMLSelectElement).options).slice(0, 60).map((o) => ({ value: o.value, text: o.text.trim() }))
+          ? Array.from((el as HTMLSelectElement).options).slice(0, 300).map((o) => ({ value: o.value, text: o.text.trim() }))
           : undefined,
       section: sectionOf(el),
       help: kind === "file" ? helpOf(el) : "",
@@ -129,8 +224,6 @@ function setNative(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElemen
 function fire(el: HTMLElement, ...events: string[]) {
   for (const e of events) el.dispatchEvent(new Event(e, { bubbles: true }));
 }
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function waitForOptions(sel: HTMLSelectElement, wanted: string, ms = 4000): Promise<Option | null> {
   // Dependent dropdowns (state → district) load options after the parent changes.
@@ -158,8 +251,8 @@ async function fillOne(item: FillItem): Promise<FillResult> {
 
   if (item.selector.startsWith("input[type=radio]")) {
     const radios = Array.from(document.querySelectorAll<HTMLInputElement>(item.selector));
-    const hit = bestOption(radios.map((x) => ({ value: x.value, text: labelOf(x) || x.value })), item.value);
-    const target = hit && radios.find((x) => x.value === hit.value);
+    const hit = bestOption(radios.map((x, i) => ({ value: String(i), text: optionText(x) })), item.value);
+    const target = hit && radios[Number(hit.value)]; // index: portals often give every radio the same value
     if (!target) return r(false, `no option matches "${item.value}"`);
     target.click();
     return r(true, hit.text);
@@ -186,7 +279,20 @@ async function fillOne(item: FillItem): Promise<FillResult> {
     fire(el, "input", "change", "blur");
     return r(true, el.maxLength > 0 && item.value.length > el.maxLength ? `cut to ${el.maxLength} chars` : undefined);
   }
-  return r(false, "unsupported control");
+  // Custom dropdown widget: open it, click the best-matching option.
+  const deadline = Date.now() + 4000; // dependent lists (state → district) load after the parent changes
+  for (;;) {
+    const opts = await openCustom(el);
+    const hit = bestOption(opts.map((o, i) => ({ value: String(i), text: text(o) })), item.value);
+    if (hit) {
+      opts[Number(hit.value)].click();
+      await sleep(150);
+      return r(true, hit.text);
+    }
+    await closeCustom(el, opts);
+    if (Date.now() > deadline) return r(false, opts.length ? `no option matches "${item.value}"` : "dropdown did not open");
+    await sleep(400);
+  }
 }
 
 export async function fill(items: FillItem[]): Promise<FillResult[]> {

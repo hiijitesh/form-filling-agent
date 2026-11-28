@@ -72,6 +72,13 @@ describe("password + nationality", () => {
     expect(bestOption(opts, "UR")?.value).toBe("3");
   });
 
+  it("matches board acronyms and derives highest qualification", () => {
+    const boards = [{ value: "1", text: "Bihar School Examination Board" }, { value: "2", text: "Central Board of Secondary Education" }];
+    expect(bestOption(boards, "CBSE")?.value).toBe("2");
+    expect(bestOption(boards, "BSEB")?.value).toBe("1");
+    expect(resolveValue({ "tenth.year": "2016", "grad.board": "AKTU" }, "education.highest")).toBe("Graduation");
+  });
+
   it("matches Indian to India", () => {
     const opts = [{ value: "", text: "--Select--" }, { value: "NP", text: "Nepal" }, { value: "IN", text: "India" }];
     expect(bestOption(opts, "Indian")?.value).toBe("IN");
