@@ -53,9 +53,15 @@ export function ProfileTab({ vkey }: { vkey: CryptoKey }) {
                 type={f.type}
                 value={value}
                 placeholder={derived || f.hint}
+                aria-invalid={!!f.validate?.(value)}
+                aria-describedby={f.validate?.(value) ? `${id}-err` : undefined}
                 onChange={(e) => update(f.key, e.target.value)}
                 onBlur={save}
               />
+            )}
+            {f.validate?.(value) && <p id={`${id}-err`} className="mt-0.5 text-[13px] text-bad">{f.validate(value)}</p>}
+            {f.key === "ews.validTill" && value && value < new Date().toISOString().slice(0, 10) && (
+              <p className="mt-0.5 text-[13px] text-warn">This EWS certificate has expired. Get the new year's certificate and update these details and the upload in Documents.</p>
             )}
           </div>
         );

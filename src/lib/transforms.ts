@@ -50,6 +50,9 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const ALIASES: Record<string, string[]> = {
   gen: ["general", "ur", "unreserved", "gen"],
   obcncl: ["obc", "obcncl", "otherbackwardclass", "obcnoncreamylayer"],
+  bc: ["bc", "backwardclass", "bci", "backwardclassi"],
+  ebc: ["ebc", "extremelybackwardclass", "bcii", "mostbackwardclass", "ebcannexure1"],
+  ur: ["ur", "general", "unreserved", "gen"],
   sc: ["sc", "scheduledcaste"],
   st: ["st", "scheduledtribe"],
   ews: ["ews", "economicallyweakersection"],
@@ -84,6 +87,8 @@ export function bestOption(options: Option[], wanted: string): Option | null {
   const real = options.filter((o) => norm(o.text) && !/^(select|choose|--)/i.test(o.text.trim()));
   return (
     real.find((o) => candidates.has(norm(o.text)) || candidates.has(norm(o.value))) ??
+    // "Backward Class (BC)": match the bracketed abbreviation or the name without it (not loose words, to avoid "in", "n").
+    real.find((o) => [norm(o.text.replace(/\(.*?\)/g, "")), ...[...o.text.matchAll(/\(([^)]*)\)/g)].map((m) => norm(m[1]))].some((x) => x && candidates.has(x))) ??
     real.find((o) => (w.length >= 3 && norm(o.text).startsWith(w)) || (norm(o.text).length >= 3 && w.startsWith(norm(o.text)))) ??
     // Short wanted values ("SC") must not substring-match ("SCIENCE"), so require length 4+.
     (w.length >= 4 ? real.find((o) => norm(o.text).includes(w)) : undefined) ??

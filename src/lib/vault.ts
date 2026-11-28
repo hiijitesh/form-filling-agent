@@ -72,13 +72,14 @@ export interface StoredDoc {
   name: string;
   type: string;
   size: number;
+  uploadedAt?: string; // ISO date; missing on docs uploaded before this field existed
 }
 
 export async function putDoc(key: CryptoKey, id: string, file: Blob, name: string) {
   const d = await db();
   await d.put("secure", await seal(key, new Uint8Array(await file.arrayBuffer())), `doc:${id}`);
   const index = await getJSON<Record<string, StoredDoc>>(key, "docIndex", {});
-  index[id] = { name, type: file.type, size: file.size };
+  index[id] = { name, type: file.type, size: file.size, uploadedAt: new Date().toISOString() };
   await putJSON(key, "docIndex", index);
 }
 

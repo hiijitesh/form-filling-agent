@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyTransform, bestOption, dateFormatFromHint, generatePassword } from "../src/lib/transforms";
-import { resolveValue, schemaForLLM } from "../src/lib/profile";
+import { resolveValue, schemaForLLM, validAadhaar } from "../src/lib/profile";
 import { parseSpecText, specFor } from "../src/lib/specs";
 import { searchQuality } from "../src/lib/image";
 import { deriveKey, openJSON, randomBytes, reencrypt, sealJSON } from "../src/lib/crypto";
@@ -65,6 +65,13 @@ describe("password + nationality", () => {
     expect(bestOption([{ value: "E", text: "EWS (Economically Weaker Section)" }, { value: "G", text: "UR" }], "EWS")?.value).toBe("E");
   });
 
+  it("matches Bihar categories", () => {
+    const opts = [{ value: "", text: "Select" }, { value: "1", text: "Backward Class (BC)" }, { value: "2", text: "Extremely Backward Class (EBC)" }, { value: "3", text: "Unreserved" }];
+    expect(bestOption(opts, "EBC")?.value).toBe("2");
+    expect(bestOption(opts, "BC")?.value).toBe("1");
+    expect(bestOption(opts, "UR")?.value).toBe("3");
+  });
+
   it("matches Indian to India", () => {
     const opts = [{ value: "", text: "--Select--" }, { value: "NP", text: "Nepal" }, { value: "IN", text: "India" }];
     expect(bestOption(opts, "Indian")?.value).toBe("IN");
@@ -79,6 +86,18 @@ describe("profile", () => {
     expect(resolveValue(p, "corrAddr.pin")).toBe("110001");
   });
 
+  it("validates Aadhaar and derives last 4", () => {
+    // Build a checksum-valid number from a made-up prefix (not a real person's).
+    const base = "23456789012";
+    const valid = Array.from({ length: 10 }, (_, d) => base + d).find(validAadhaar)!;
+    expect(valid).toBeDefined();
+    expect(validAadhaar(valid.replace(/(\d{4})/g, "$1 ").trim())).toBe(true);
+    expect(validAadhaar(valid.slice(0, 11) + ((Number(valid[11]) + 1) % 10))).toBe(false); // one typo caught
+    expect(validAadhaar("123456789012")).toBe(false); // can't start with 0/1
+    expect(resolveValue({ "ids.aadhaar": valid.replace(/(\d{4})/g, "$1 ").trim() }, "ids.aadhaar")).toBe(valid);
+    expect(resolveValue({ "ids.aadhaar": valid }, "ids.aadhaarLast4")).toBe(valid.slice(-4));
+  });
+
   it("LLM schema has keys but no values", () => {
     const s = schemaForLLM();
     expect(s).toContain("personal.fatherName");
@@ -87,6 +106,12 @@ describe("profile", () => {
     expect(s).toContain("tenth.serialNo");
     expect(s).toContain("twelfth.serialNo");
     expect(s).toContain("other.examLanguage");
+    expect(s).toContain("gate.paper1");
+    expect(s).toContain("doc.ewsCert");
+    expect(s).toContain("ews.validTill");
+    expect(s).not.toMatch(/\d{12}/);
+    expect(s).toContain("upsc.optionalSubject");
+    expect(s).toContain("grad.collegePin");
   });
 });
 

@@ -44,7 +44,13 @@ export function DocsTab({ vkey }: { vkey: CryptoKey }) {
               <div className="my-2.5 flex flex-wrap items-center gap-2">
                 <span className="text-[13px] text-muted">
                   {stored.name} · {Math.round(stored.size / 1024)} KB
+                  {stored.uploadedAt && ` · uploaded ${new Date(stored.uploadedAt).toLocaleDateString()}`}
                 </span>
+                {d.id === "ewsCert" && stored.uploadedAt && Date.now() - Date.parse(stored.uploadedAt) > 365 * 864e5 && (
+                  <span className="text-[13px] text-warn">Over a year old — EWS certificates must be from the current financial year.</span>
+                )}
+                {stored && <button className="btn-secondary" onClick={() => document.getElementById(`doc-${d.id}-replace`)?.click()}>Replace</button>}
+                <input id={`doc-${d.id}-replace`} type="file" hidden accept={d.image ? "image/*" : "image/*,application/pdf"} onChange={(e) => upload(d.id, e.target.files?.[0])} />
                 <button className="btn-secondary" onClick={async () => (await deleteDoc(vkey, d.id), reload())}>Remove</button>
               </div>
             ) : (
