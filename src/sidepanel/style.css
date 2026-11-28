@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+/* Semantic colour tokens → utilities like bg-card, text-muted, border-line. Dark values override below. */
+@theme {
+  --color-bg: #ffffff;
+  --color-fg: #111827;
+  --color-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-accent: #2563eb;
+  --color-warn: #b45309;
+  --color-bad: #b91c1c;
+  --color-ok: #15803d;
+  --color-card: #f9fafb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #111827;
+    --color-fg: #f3f4f6;
+    --color-muted: #9ca3af;
+    --color-line: #374151;
+    --color-accent: #60a5fa;
+    --color-warn: #fbbf24;
+    --color-bad: #f87171;
+    --color-ok: #4ade80;
+    --color-card: #1f2937;
+  }
+}
+
+@layer base {
+  body {
+    @apply m-0 bg-bg text-[15px] leading-relaxed text-fg;
+  }
+  label {
+    @apply mt-2.5 mb-0.5 block text-[13px] text-muted;
+  }
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    @apply w-full rounded-md border border-line bg-bg px-2.5 py-1.5 text-fg focus:outline-2 focus:outline-accent;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply cursor-pointer rounded-md border border-accent bg-accent px-3.5 py-2 text-white disabled:cursor-default disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply cursor-pointer rounded-md border border-accent bg-transparent px-3.5 py-2 text-accent disabled:cursor-default disabled:opacity-50;
+  }
+  .card {
+    @apply my-2 rounded-lg border border-line bg-card p-2.5;
+  }
+}

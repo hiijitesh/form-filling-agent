@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sample Exam Application (fixture)</title>
+<style>body{font:14px sans-serif;margin:20px} td{padding:4px 8px} h3{background:#eef;padding:4px}</style></head>
+<body>
+<h2>Combined Recruitment Exam — Application Form (test fixture)</h2>
+<form id="app" onsubmit="event.preventDefault(); alert('Submitted — ExamFill must never do this')">
+<h3>Personal Details</h3>
+<table>
+  <tr><td>Candidate's Name (in CAPITAL letters)</td><td><input name="txtName" required></td></tr>
+  <tr><td>Father's Name</td><td><input name="txtFather"></td></tr>
+  <tr><td>Mother's Name</td><td><input name="txtMother"></td></tr>
+  <tr><td>Date of Birth</td><td>
+    <select name="ddlDay"><option value="">DD</option></select>
+    <select name="ddlMonth"><option value="">MM</option></select>
+    <select name="ddlYear"><option value="">YYYY</option></select></td></tr>
+  <tr><td>Gender</td><td>
+    <label><input type="radio" name="gender" value="M">Male</label>
+    <label><input type="radio" name="gender" value="F">Female</label>
+    <label><input type="radio" name="gender" value="T">Transgender</label></td></tr>
+  <tr><td>Category</td><td><select name="ddlCat"><option value="">--Select--</option><option value="UR">General (UR)</option><option value="OBC">OBC</option><option value="SC">SC</option><option value="ST">ST</option><option value="EWS">EWS</option></select></td></tr>
+  <tr><td>Are you PwBD?</td><td><input type="checkbox" name="chkPwd"></td></tr>
+</table>
+<h3>Contact Details</h3>
+<table>
+  <tr><td>Mobile Number</td><td><input name="txtMobile" maxlength="10"></td></tr>
+  <tr><td>Email ID</td><td><input name="txtEmail" type="email"></td></tr>
+  <tr><td>State</td><td><select id="ddlState"><option value="">--Select--</option><option>Bihar</option><option>Delhi</option><option>Uttar Pradesh</option></select></td></tr>
+  <tr><td>District</td><td><select id="ddlDistrict"><option value="">--Select State first--</option></select></td></tr>
+  <tr><td>PIN Code</td><td><input name="txtPin" maxlength="6"></td></tr>
+</table>
+<h3>Educational Qualification</h3>
+<table>
+  <tr><td>10th Board</td><td><input name="txtBoard10"></td></tr>
+  <tr><td>10th Year of Passing</td><td><input name="txtYear10"></td></tr>
+  <tr><td>10th Percentage</td><td><input name="txtPct10"></td></tr>
+  <tr><td>Graduation Degree</td><td><input name="txtDegree"></td></tr>
+</table>
+<h3>Upload Documents</h3>
+<table>
+  <tr><td>Photograph</td><td><input type="file" name="filePhoto" accept="image/jpeg"><br><small>JPG only, 20-50 KB, 200 x 230 pixels</small></td></tr>
+  <tr><td>Signature</td><td><input type="file" name="fileSign" accept="image/jpeg"><br><small>JPG only, 10-20 KB, 140 x 60 pixels</small></td></tr>
+</table>
+<h3>Verification</h3>
+<table>
+  <tr><td>Enter Captcha</td><td><input name="txtCaptcha"></td></tr>
+  <tr><td>Enter OTP</td><td><input name="txtOtp"></td></tr>
+</table>
+<button type="submit">Final Submit</button>
+</form>
+<script>
+  const fillNums = (sel, from, to) => { for (let i = from; i <= to; i++) sel.add(new Option(String(i).padStart(2, "0"), String(i).padStart(2, "0"))); };
+  fillNums(document.querySelector("[name=ddlDay]"), 1, 31);
+  fillNums(document.querySelector("[name=ddlMonth]"), 1, 12);
+  fillNums(document.querySelector("[name=ddlYear]"), 1980, 2010);
+  // Dependent dropdown: districts load 800 ms after state changes, like an AJAX postback.
+  const districts = { Bihar: ["Patna", "Gaya"], Delhi: ["New Delhi", "South Delhi"], "Uttar Pradesh": ["Lucknow", "Varanasi"] };
+  document.getElementById("ddlState").addEventListener("change", (e) => {
+    const d = document.getElementById("ddlDistrict");
+    d.length = 1;
+    setTimeout(() => (districts[e.target.value] || []).forEach((x) => d.add(new Option(x))), 800);
+  });
+</script>
+</body>
+</html>

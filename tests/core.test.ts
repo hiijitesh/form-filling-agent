@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { applyTransform, bestOption } from "../src/lib/transforms";
+import { resolveValue, schemaForLLM } from "../src/lib/profile";
+import { parseSpecText, specFor } from "../src/lib/specs";
+import { searchQuality } from "../src/lib/image";
+import { deriveKey, openJSON, randomBytes, reencrypt, sealJSON } from "../src/lib/crypto";
+import { BUSY_RETRY_DELAYS_MS, runStructured } from "../src/llm";
+import { MappingResponseSchema } from "../src/llm/schema";
+import { toGeminiSchema } from "../src/llm/providers";
+
+describe("transforms", () => {
+  it("formats dates", () => {
+    expect(applyTransform("2001-03-09", "date:DD/MM/YYYY")).toBe("09/03/2001");
+    expect(applyTransform("2001-03-09", "datePart:monthName")).toBe("March");
+    expect(applyTransform("ravi kumar", "uppercase")).toBe("RAVI KUMAR");
+    expect(applyTransform("not-a-date", "date:DD/MM/YYYY")).toBe("not-a-date");
+  });
+
+  it("matches portal option spellings", () => {
+    const opts = [
+      { value: "", text: "--Select--" },
+      { value: "1", text: "General (UR)" },
+      { value: "2", text: "Other Backward Class" },
+      { value: "3", text: "Science" },
+      { value: "4", text: "SC" },
+    ];
+    expect(bestOption(opts, "SC")?.value).toBe("4"); // not "Science"
+    expect(bestOption(opts, "OBC-NCL")?.value).toBe("2");
+    expect(bestOption(opts, "Select")).toBeNull();
+    expect(bestOption([{ value: "M", text: "M" }, { value: "F", text: "F" }], "Female")?.value).toBe("F");
+  });
+});
+
+describe("profile", () => {
+  it("derives percentage and copies permanent address", () => {
+    const p = { "tenth.marksObtained": "450", "tenth.marksTotal": "500", "corrAddr.sameAsPermanent": "Yes", "permAddr.pin": "110001" };
+    expect(resolveValue(p, "tenth.percentage")).toBe("90.00");
+    expect(resolveValue(p, "corrAddr.pin")).toBe("110001");
+  });
+
+  it("LLM schema has keys but no values", () => {
+    const s = schemaForLLM();
+    expect(s).toContain("personal.fatherName");
+    expect(s).toContain("doc.photo");
+    expect(s).toContain("doc.provisionalCert");
+    expect(s).toContain("tenth.serialNo");
+    expect(s).toContain("twelfth.serialNo");
+  });
+});
+
+describe("upload specs", () => {
+  it("parses help text", () => {
+    expect(parseSpecText("Photo in JPG, 20-50 KB, 200 x 230 pixels")).toEqual({ format: "jpg", minKB: 20, maxKB: 50, widthPx: 200, heightPx: 230 });
+    expect(parseSpecText("Upload PDF up to 300 KB")).toEqual({ format: "pdf", minKB: 0, maxKB: 300 });
+    expect(parseSpecText("Upload your photo")).toBeNull();
+    expect(specFor("www.ssc.gov.in", "photo")?.maxKB).toBe(50);
+  });
+
+  it("finds a quality inside the KB window", async () => {
+    const encode = async (q: number) => new Blob([new Uint8Array(Math.round(q * 100 * 1024))]); // size ∝ quality
+    const b = await searchQuality(encode, 20, 30);
+    expect(b.size / 1024).toBeGreaterThanOrEqual(20);
+    expect(b.size / 1024).toBeLessThanOrEqual(30);
+    await expect(searchQuality(async () => new Blob([new Uint8Array(200 * 1024)]), 10, 20)).rejects.toThrow();
+  });
+});
+
+describe("crypto", () => {
+  it("round-trips and rejects wrong passphrase", async () => {
+    const salt = randomBytes(16);
+    const k = await deriveKey("correct horse", salt);
+    const sealed = await sealJSON(k, { name: "Ravi" });
+    expect(await openJSON(k, sealed)).toEqual({ name: "Ravi" });
+    await expect(openJSON(await deriveKey("wrong", salt), sealed)).rejects.toThrow();
+  });
+});
+
+describe("change passphrase", () => {
+  it("re-encrypts records for the new key only", async () => {
+    const oldKey = await deriveKey("old passphrase", randomBytes(16));
+    const newKey = await deriveKey("new passphrase", randomBytes(16));
+    const recs = new Map([["profile", await sealJSON(oldKey, { name: "Ravi" })]]);
+    const out = await reencrypt(recs, oldKey, newKey);
+    expect(await openJSON(newKey, out.get("profile")!)).toEqual({ name: "Ravi" });
+    await expect(openJSON(oldKey, out.get("profile")!)).rejects.toThrow();
+    await expect(reencrypt(recs, newKey, oldKey)).rejects.toThrow(); // wrong old key: fails before any write
+  });
+});
+
+describe("LLM fallback", () => {
+  const good = JSON.stringify({ mappings: [{ selector: "#a", profileKey: "personal.dob", transform: "none", confidence: 0.9, reason: "x" }] });
+  const settings = {
+    order: ["gemini", "openai"] as const,
+    providers: { gemini: { apiKey: "k", model: "m" }, openai: { apiKey: "k", model: "m" } },
+  };
+
+  it("retries invalid JSON once, then falls back to next provider", async () => {
+    const calls: string[] = [];
+    const r = await runStructured({ ...settings, order: [...settings.order] }, "s", "u", {}, MappingResponseSchema, async (id) => {
+      calls.push(id);
+      if (id === "gemini") return JSON.stringify({ mappings: [{ selector: 1 }] });
+      return good;
+    });
+    expect(calls).toEqual(["gemini", "gemini", "openai"]);
+    expect(r.provider).toBe("openai");
+  });
+
+  it("waits and retries same provider on 503 before falling back", async () => {
+    BUSY_RETRY_DELAYS_MS.splice(0, 2, 1, 1);
+    const calls: string[] = [];
+    const r = await runStructured({ ...settings, order: [...settings.order] }, "s", "u", {}, MappingResponseSchema, async (id) => {
+      calls.push(id);
+      if (calls.length < 3) throw new Error("503: This model is currently experiencing high demand.");
+      return good;
+    });
+    expect(calls).toEqual(["gemini", "gemini", "gemini"]);
+    expect(r.provider).toBe("gemini");
+    await expect(
+      runStructured({ order: ["gemini"], providers: settings.providers }, "s", "u", {}, MappingResponseSchema, async () => {
+        throw new Error("503: busy");
+      }),
+    ).rejects.toThrow(/overloaded/);
+  });
+
+  it("reports all errors when every provider fails", async () => {
+    await expect(
+      runStructured({ ...settings, order: [...settings.order] }, "s", "u", {}, MappingResponseSchema, async (id) => {
+        throw new Error(`${id} down`);
+      }),
+    ).rejects.toThrow(/gemini: gemini down[\s\S]*openai: openai down/);
+  });
+
+  it("converts nullable types for Gemini", () => {
+    expect(toGeminiSchema({ type: "object", additionalProperties: false, properties: { a: { type: ["string", "null"] } } })).toEqual({
+      type: "object",
+      properties: { a: { type: "string", nullable: true } },
+    });
+  });
+});
