@@ -1,0 +1,44 @@
+name: Build extension
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed to create releases on tags
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Zip dist
+        id: zip
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NAME="examfill-v${VERSION}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || NAME="${NAME}-${GITHUB_SHA::7}"
+          (cd dist && zip -qr "../${NAME}.zip" .)
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.zip.outputs.name }}
+          path: ${{ steps.zip.outputs.name }}.zip
+          retention-days: 90
+      - name: Attach zip to GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${{ steps.zip.outputs.name }}.zip" \
+            --title "ExamFill ${GITHUB_REF_NAME}" \
+            --notes "Unzip, open chrome://extensions, enable Developer mode, click Load unpacked and pick the unzipped folder."

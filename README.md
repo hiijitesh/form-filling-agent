@@ -14,6 +14,18 @@ Load it: `chrome://extensions` → Developer mode → **Load unpacked** → pick
 
 For live reload while developing: `npm run dev`, then load `dist/` the same way.
 
+## Download a build
+
+Every push to `main` builds the extension on GitHub Actions: open **Actions → Build extension → latest run → Artifacts** and download the zip (kept 90 days).
+
+For a release your friends can grab: bump `version` in `package.json`, commit, then
+
+```sh
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+The zip is attached to **Releases → v0.1.1**. Install: unzip → `chrome://extensions` → Developer mode → Load unpacked → pick the unzipped folder. To update, replace the folder and click reload; saved data is kept.
+
 ## Try it on the sample form
 
 1. `npm run fixture` and open http://localhost:8080/sample-form.html
