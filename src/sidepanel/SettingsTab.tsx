@@ -4,14 +4,23 @@ import type { LLMSettings } from "../llm";
 import { ConfirmButton } from "./ConfirmButton";
 import { changePassphrase, exportVault, getJSON, importVault, putJSON, wipeVault } from "../lib/vault";
 
-export const DEFAULT_SETTINGS: LLMSettings = { order: [], providers: {} };
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_SETTINGS: LLMSettings = { order: ["gemini"], providers: { gemini: { apiKey: "", model: DEFAULT_GEMINI_MODEL } } };
+
+/** Saved settings, with the default Gemini model filled in where none was picked (also for older saved settings). */
+export async function loadSettings(vkey: CryptoKey): Promise<LLMSettings> {
+  const s = await getJSON(vkey, "settings", DEFAULT_SETTINGS);
+  const g = s.providers.gemini;
+  if (!g?.model) s.providers.gemini = { apiKey: g?.apiKey ?? "", model: DEFAULT_GEMINI_MODEL };
+  return s;
+}
 
 export function SettingsTab({ vkey, onLock }: { vkey: CryptoKey; onLock: () => void }) {
   const [s, setS] = useState<LLMSettings | null>(null);
   const [models, setModels] = useState<Partial<Record<ProviderId, string[]>>>({});
   const [status, setStatus] = useState<Partial<Record<ProviderId, string>>>({});
   const [msg, setMsg] = useState("");
-  useEffect(() => void getJSON(vkey, "settings", DEFAULT_SETTINGS).then(setS), [vkey]);
+  useEffect(() => void loadSettings(vkey).then(setS), [vkey]);
   if (!s) return null;
 
   const save = async (next: LLMSettings) => {

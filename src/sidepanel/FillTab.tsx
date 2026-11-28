@@ -7,7 +7,7 @@ import { fitImage, blobToDataURL, type UploadSpec } from "../lib/image";
 import { parseSpecText, specFor } from "../lib/specs";
 import { mapFields, parseUploadSpec, type LLMSettings } from "../llm";
 import type { FieldMapping } from "../llm/schema";
-import { DEFAULT_SETTINGS } from "./SettingsTab";
+import { loadSettings } from "./SettingsTab";
 
 const LOW = 0.7;
 
@@ -72,7 +72,7 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
       const [p, idx, settings] = await Promise.all([
         getJSON<Profile>(vkey, "profile", {}),
         getJSON<Record<string, StoredDoc>>(vkey, "docIndex", {}),
-        getJSON<LLMSettings>(vkey, "settings", DEFAULT_SETTINGS),
+        loadSettings(vkey),
       ]);
       setProfile(p);
       setDocs(idx);
@@ -116,7 +116,7 @@ export function FillTab({ vkey }: { vkey: CryptoKey }) {
 
   async function aiSpec(i: number) {
     try {
-      const settings = await getJSON<LLMSettings>(vkey, "settings", DEFAULT_SETTINGS);
+      const settings = await loadSettings(vkey);
       const r = await parseUploadSpec(settings, rows[i].field.help);
       patch(i, { spec: r.value });
     } catch (e) {
