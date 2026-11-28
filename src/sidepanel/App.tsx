@@ -60,7 +60,10 @@ function Unlock({ onKey }: { onKey: (k: CryptoKey) => void }) {
 
   return (
     <main className="px-4 pt-3 pb-10">
-      <h2 className="mt-3.5 mb-1.5 text-[17px] font-semibold">ExamFill</h2>
+      <div className="mt-3.5 mb-1.5 flex items-center gap-2.5">
+        <img src="/icons/icon-48.png" alt="" width={40} height={40} />
+        <h2 className="m-0 text-[17px] font-semibold">ExamFill</h2>
+      </div>
       <p className="text-[13px] text-muted">
         {exists
           ? "Enter your passphrase to unlock your saved details."

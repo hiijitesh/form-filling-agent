@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FDBA74"/>
+      <stop offset="1" stop-color="#F97316"/>
+    </linearGradient>
+  </defs>
+  <!-- tile -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bg)"/>
+  <!-- application form -->
+  <rect x="30" y="24" width="56" height="74" rx="10" fill="#FFFFFF"/>
+  <rect x="40" y="38" width="36" height="7" rx="3.5" fill="#C7D2FE"/>
+  <rect x="40" y="52" width="28" height="7" rx="3.5" fill="#C7D2FE"/>
+  <rect x="40" y="66" width="20" height="7" rx="3.5" fill="#C7D2FE"/>
+  <!-- AI spark -->
+  <path d="M101 18 L105 30 L117 34 L105 38 L101 50 L97 38 L85 34 L97 30 Z" fill="#FFFFFF"/>
+  <!-- filled / verified badge -->
+  <circle cx="86" cy="88" r="24" fill="url(#badge)" stroke="#FFFFFF" stroke-width="6"/>
+  <path d="M75 88 L83 96 L98 80" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
