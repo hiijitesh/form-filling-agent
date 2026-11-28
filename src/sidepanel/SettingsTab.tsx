@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { PROVIDERS, listModels, complete, type ProviderId } from "../llm/providers";
 import type { LLMSettings } from "../llm";
 import { ConfirmButton } from "./ConfirmButton";
-import { changePassphrase, exportVault, getJSON, importVault, putJSON, wipeVault } from "../lib/vault";
+import { changePassphrase, exportVault, putCache, getJSON, importVault, putJSON, wipeVault } from "../lib/vault";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_SETTINGS: LLMSettings = { order: ["gemini"], providers: { gemini: { apiKey: "", model: DEFAULT_GEMINI_MODEL } } };
@@ -116,6 +116,7 @@ export function SettingsTab({ vkey, onLock }: { vkey: CryptoKey; onLock: () => v
             const a = document.createElement("a");
             a.href = URL.createObjectURL(new Blob([await exportVault()], { type: "application/json" }));
             a.download = `examfill-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            await putCache("lastBackupAt", new Date().toISOString());
             a.click();
           }}
         >

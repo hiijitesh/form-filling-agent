@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { unlock, vaultExists, wipeVault } from "../lib/vault";
+import { getCache, unlock, vaultExists, wipeVault } from "../lib/vault";
 import { ProfileTab } from "./ProfileTab";
 import { DocsTab } from "./DocsTab";
 import { FillTab } from "./FillTab";
@@ -12,7 +12,10 @@ type Tab = (typeof TABS)[number];
 export function App() {
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [tab, setTab] = useState<Tab>("Profile");
+  const [backupAt, setBackupAt] = useState<string | null | undefined>(undefined);
+  useEffect(() => void (key && getCache<string>("lastBackupAt").then((v) => setBackupAt(v ?? null))), [key, tab]);
   if (!key) return <Unlock onKey={setKey} />;
+  const staleBackup = backupAt === null || (!!backupAt && Date.now() - Date.parse(backupAt) > 14 * 864e5);
   return (
     <>
       <nav className="sticky top-0 z-10 flex gap-1 border-b border-line bg-bg px-4 pt-2">
@@ -27,6 +30,12 @@ export function App() {
           </button>
         ))}
       </nav>
+      {staleBackup && (
+        <div role="status" className="mx-4 mt-3 border-l-3 border-warn bg-card px-2.5 py-1.5 text-[13px]">
+          {backupAt ? "Last backup was over 2 weeks ago." : "No backup yet."} Removing the extension deletes all saved data.{" "}
+          <button className="cursor-pointer text-accent underline" onClick={() => setTab("Settings")}>Export a backup</button>
+        </div>
+      )}
       <main className="px-4 pt-3 pb-10">
         {tab === "Fill page" && <FillTab vkey={key} />}
         {tab === "Profile" && <ProfileTab vkey={key} />}
